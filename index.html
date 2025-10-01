@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>초등학생 테트리스 🎮</title>
+    <style>
+        body {
+            font-family: 'Arial', sans-serif;
+            background-color: #f0f0f0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+            flex-direction: column;
+        }
+
+        #game-container {
+            display: flex;
+            gap: 20px;
+            background-color: #fff;
+            padding: 20px;
+            border-radius: 10px;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
+        }
+
+        #game-board {
+            border: 2px solid #333;
+            background-color: #000;
+            display: grid;
+            grid-template-rows: repeat(20, 1fr);
+            grid-template-columns: repeat(10, 1fr);
+            width: 300px;
+            height: 600px;
+        }
+
+        .block {
+            border: 1px solid #000;
+            box-sizing: border-box;
+        }
+
+        .stats-panel {
+            width: 150px;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        .info-box {
+            background-color: #eee;
+            padding: 10px;
+            border-radius: 5px;
+            text-align: center;
+        }
+
+        #next-block-container {
+            display: grid;
+            grid-template-rows: repeat(4, 1fr);
+            grid-template-columns: repeat(4, 1fr);
+            width: 80px;
+            height: 80px;
+            margin: 0 auto;
+        }
+
+        .next-block-cell {
+            border: 1px solid #ccc;
+            box-sizing: border-box;
+        }
+
+        h2 {
+            text-align: center;
+            color: #333;
+        }
+
+        #game-over-message {
+            position: absolute;
+            font-size: 2em;
+            color: #ff4d4d;
+            background-color: rgba(255, 255, 255, 0.8);
+            padding: 20px;
+            border-radius: 10px;
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <h1>초등학생 테트리스</h1>
+    <div id="game-container">
+        <div id="game-board"></div>
+        <div class="stats-panel">
+            <div class="info-box">
+                <h2>점수</h2>
+                <div id="score">0</div>
+            </div>
+            <div class="info-box">
+                <h2>다음 블록</h2>
+                <div id="next-block-container"></div>
+            </div>
+        </div>
+    </div>
+    <div id="game-over-message">게임 오버!</div>
+
+    <script>
+        const COLS = 10;
+        const ROWS = 20;
+        const BLOCK_SIZE = 30;
+        const board = Array.from({ length: ROWS }, () => Array(COLS).fill(0));
+        let currentPiece, nextPiece;
+        let score = 0;
+        let speed = 1000; // 초기 속도 (1000ms = 1초)
+        let speedIncreaseTimer;
+        let gameLoop;
+        let isGameOver = false;
+
+        const colors = [
+            null, '#ff6347', '#4682b4', '#3cb371', '#daa520', '#8a2be2', '#ff69b4', '#00ced1'
+        ];
+
+        const pieces = [
+            [[1, 1, 1, 1]], // I
+            [[1, 1], [1, 1]], // O
+            [[0, 1, 0], [1, 1, 1]], // T
+            [[1, 1, 0], [0, 1, 1]], // S
+            [[0, 1, 1], [1, 1, 0]], // Z
+            [[1, 0, 0], [1, 1, 1]], // J
+            [[0, 0, 1], [1, 1, 1]]  // L
+        ];
+
+        function createPiece(type) {
+            const piece = pieces[type].map(row => [...row]);
+            const color = type + 1;
+            return {
+                shape: piece,
+                x: Math.floor((COLS - piece[0].length) / 2),
+                y: 0,
+                color: color
+            };
+        }
+
+        function drawBoard() {
+            const gameBoard = document.getElementById('game-board');
+            gameBoard.innerHTML = '';
+            for (let r = 0; r < ROWS; r++) {
+                for (let c = 0; c < COLS; c++) {
+                    const cell = document.createElement('div');
+                    cell.className = 'block';
+                    if (board[r][c] !== 0) {
+                        cell.style.backgroundColor = colors[board[r][c]];
+                    }
+                    gameBoard.appendChild(cell);
+                }
+            }
+        }
+
+        function drawPiece(piece, targetBoard) {
+            piece.shape.forEach((row, r) => {
+                row.forEach((cell, c) => {
+                    if (cell === 1) {
+                        if (targetBoard === 'game') {
+                            const boardCell = document.getElementById('game-board').children[(piece.y + r) * COLS + (piece.x + c)];
+                            if (boardCell) {
+                                boardCell.style.backgroundColor = colors[piece.color];
+                            }
+                        } else if (targetBoard === 'next') {
+                            const nextCell = document.getElementById('next-block-container').children[r * 4 + c];
+                            if (nextCell) {
+                                nextCell.style.backgroundColor = colors[piece.color];
+                            }
+                        }
+                    }
+                });
+            });
+        }
+
+        function drawNextPiece() {
+            const nextContainer = document.getElementById('next-block-container');
+            nextContainer.innerHTML = '';
+            for (let i = 0; i < 16; i++) {
+                const cell = document.createElement('div');
+                cell.className = 'next-block-cell';
+                nextContainer.appendChild(cell);
+            }
+            drawPiece(nextPiece, 'next');
+        }
+
+        function isValidMove(piece) {
+            for (let r = 0; r < piece.shape.length; r++) {
+                for (let c = 0; c < piece.shape[r].length; c++) {
+                    if (piece.shape[r][c] === 1) {
+                        const newX = piece.x + c;
+                        const newY = piece.y + r;
+                        if (newX < 0 || newX >= COLS || newY >= ROWS || board[newY][newX] !== 0) {
+                            return false;
+                        }
+                    }
+                }
+            }
+            return true;
+        }
+
+        function placePiece() {
+            currentPiece.shape.forEach((row, r) => {
+                row.forEach((cell, c) => {
+                    if (cell === 1) {
+                        board[currentPiece.y + r][currentPiece.x + c] = currentPiece.color;
+                    }
+                });
+            });
+            clearLines();
+            currentPiece = nextPiece;
+            nextPiece = createPiece(Math.floor(Math.random() * pieces.length));
+            drawNextPiece();
+            if (!isValidMove(currentPiece)) {
+                gameOver();
+            }
+        }
+
+        function clearLines() {
+            let linesCleared = 0;
+            for (let r = ROWS - 1; r >= 0; r--) {
+                if (board[r].every(cell => cell !== 0)) {
+                    board.splice(r, 1);
+                    board.unshift(Array(COLS).fill(0));
+                    linesCleared++;
+                    r++; // Check the new row that shifted down
+                }
+            }
+            if (linesCleared > 0) {
+                score += linesCleared * 100;
+                document.getElementById('score').textContent = score;
+            }
+        }
+
+        function rotatePiece() {
+            const newShape = currentPiece.shape[0].map((_, colIndex) =>
+                currentPiece.shape.map(row => row[colIndex]).reverse()
+            );
+            const originalShape = currentPiece.shape;
+            currentPiece.shape = newShape;
+            if (!isValidMove(currentPiece)) {
+                currentPiece.shape = originalShape;
+            }
+        }
+
+        function movePiece(dx, dy) {
+            const newPiece = { ...currentPiece,
+                x: currentPiece.x + dx,
+                y: currentPiece.y + dy
+            };
+            if (isValidMove(newPiece)) {
+                currentPiece = newPiece;
+            } else if (dy === 1) { // If it can't move down, place it
+                placePiece();
+            }
+        }
+
+        function dropPiece() {
+            while (isValidMove({ ...currentPiece,
+                    y: currentPiece.y + 1
+                })) {
+                currentPiece.y++;
+            }
+            placePiece();
+        }
+
+        function update() {
+            if (isGameOver) return;
+            drawBoard();
+            drawPiece(currentPiece, 'game');
+            movePiece(0, 1);
+        }
+
+        function gameOver() {
+            isGameOver = true;
+            clearInterval(gameLoop);
+            clearInterval(speedIncreaseTimer);
+            document.getElementById('game-over-message').style.display = 'block';
+        }
+
+        function increaseSpeed() {
+            if (isGameOver) return;
+            speed -= 50; // 속도를 50ms씩 빠르게
+            if (speed < 100) speed = 100; // 최소 속도 제한
+            clearInterval(gameLoop);
+            gameLoop = setInterval(update, speed);
+        }
+
+        function init() {
+            isGameOver = false;
+            score = 0;
+            speed = 1000;
+            document.getElementById('score').textContent = score;
+            document.getElementById('game-over-message').style.display = 'none';
+            for (let r = 0; r < ROWS; r++) {
+                for (let c = 0; c < COLS; c++) {
+                    board[r][c] = 0;
+                }
+            }
+            currentPiece = createPiece(Math.floor(Math.random() * pieces.length));
+            nextPiece = createPiece(Math.floor(Math.random() * pieces.length));
+            drawNextPiece();
+            gameLoop = setInterval(update, speed);
+            speedIncreaseTimer = setInterval(increaseSpeed, 30000); // 30초마다 속도 증가
+        }
+
+        document.addEventListener('keydown', (e) => {
+            if (isGameOver) return;
+            switch (e.key) {
+                case 'ArrowLeft':
+                    movePiece(-1, 0);
+                    break;
+                case 'ArrowRight':
+                    movePiece(1, 0);
+                    break;
+                case 'ArrowDown':
+                    movePiece(0, 1);
+                    break;
+                case 'ArrowUp':
+                    rotatePiece();
+                    break;
+                case ' ': // 스페이스바
+                    dropPiece();
+                    break;
+            }
+            drawBoard();
+            drawPiece(currentPiece, 'game');
+        });
+
+        init();
+    </script>
+</body>
+</html>
